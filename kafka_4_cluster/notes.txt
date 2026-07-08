@@ -1,0 +1,14 @@
+docker run -it --rm apache/kafka:4.0.0 bash
+
+docker run --rm apache/kafka:4.0.0 /opt/kafka/bin/kafka-storage.sh random-uuid 
+
+docker run --rm -v $(pwd)/kafka-data:/tmp/kraft-data apache/kafka:4.0.0 /opt/kafka/bin/kafka-storage.sh format --cluster-id EaOPsmvhSJi4iwAFLJFI4g --config /opt/kafka/config/server.properties --standalone
+
+docker ps
+
+docker logs kafka-broker
+
+sudo chown -R 1000:1000 kafka-data
+
+docker exec -it kafka-broker /opt/kafka/bin/kafka-topics.sh --create --topic my-first-topic --partitions 1 --replication-factor 1 --bootstrap-server kafka:9092
+
