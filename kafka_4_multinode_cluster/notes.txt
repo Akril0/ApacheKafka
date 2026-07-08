@@ -1,0 +1,114 @@
+docker run -it --rm apache/kafka:4.0.0 bash
+
+find / -name "server.properties" 2>/dev/null
+
+find / -name "*.properties" 2>/dev/null
+
+docker run --rm apache/kafka:4.0.0 /opt/kafka/bin/kafka-storage.sh random-uuid 
+
+docker run --rm -v $(pwd)/kafka-data:/tmp/kraft-data apache/kafka:4.0.0 /opt/kafka/bin/kafka-storage.sh format --cluster-id EaOPsmvhSJi4iwAFLJFI4g --config /opt/kafka/config/server.properties --standalone
+
+docker ps
+
+docker logs kafka-broker
+
+sudo chown -R 1000:1000 kafka-data
+
+docker exec --workdir /opt/kafka/bin/ -it kafka-broker bash
+
+./kafka-topics.sh --create --topic my-first-topic --partitions 1 --replication-factor 1 --bootstrap-server kafka-broker:29092
+
+docker exec -it kafka-1 bash
+
+docker exec -it kafka-1 /opt/kafka/bin/kafka-topics.sh --create --topic multi-node-test --partitions 1 --replication-factor 3 --bootstrap-server kafka-1:29092
+
+docker exec -it kafka-1 /opt/kafka/bin/kafka-topics.sh --describe --topic multi-node-test --bootstrap-server kafka-1:29092
+
+docker exec -it kafka-1 /opt/kafka/bin/kafka-topics.sh --list --bootstrap-server kafka-1:29092 
+
+docker exec -it kafka-3 /opt/kafka/bin/kafka-console-producer.sh --topic multi-node-test --bootstrap-server kafka-3:29092
+
+docker exec -it kafka-3 /opt/kafka/bin/kafka-console-producer.sh --topic photo-processing-queue --bootstrap-server kafka-3:29092 --property "parse.key=true" --property "key.separator=:"
+
+docker exec -it kafka-1 /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka-1:29092 --topic multi-node-test --from-beginning
+
+docker exec -it kafka-1 /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka-1:29092 --topic town-announcements --group analytics-group --from-beginning
+
+docker compose up -d
+
+docker compose up -d --remove-orphans  
+
+docker compose down -v
+
+docker compose up -d --force-recreate --remove-orphans
+
+docker exec -it kafka-1 /opt/kafka/bin/kafka-console-consumer.sh \
+    --topic order-events \
+    --bootstrap-server kafka-1:29092,kafka-2:29092,kafka-3:29092 \
+    --formatter org.apache.kafka.tools.consumer.DefaultMessageFormatter \
+    --property print.timestamp=true \
+    --property print.key=true \
+    --property print.offset=true \
+    --property print.partition=true
+
+docker run --rm -it \
+--name connect-worker \
+--network kafka_4_multinode_cluster_kafka-net \
+-v ./connect-standalone.properties:/tmp/connect-standalone.properties \
+-v ./file-source.properties:/tmp/file-source.properties \
+-v ./input.txt:/tmp/input.txt \
+apache/kafka:4.0.0 /opt/kafka/bin/connect-standalone.sh \
+/tmp/connect-standalone.properties \
+/tmp/file-source.properties
+
+curl -X POST -H "Content-Type: application/json" --data '@file-source-config.json' http://localhost:8083/connectors
+curl -X POST -H "Content-Type: application/json" --data '@file-source-config1.json' http://localhost:8083/connectors
+curl -X POST -H "Content-Type: application/json" --data '@file-source-config2.json' http://localhost:8083/connectors
+curl -X POST -H "Content-Type: application/json" --data '@file-source-config3.json' http://localhost:8083/connectors
+
+curl -X PUT http://localhost:8083/connectors/{connector-name}/pause
+
+curl -X PUT http://localhost:8083/connectors/{connector-name}/resume
+
+curl -X DELETE http://localhost:8083/connectors/distributed-file-source/
+
+curl http://localhost:8083/connectors/
+
+curl http://localhost:8083/connectors/distributed-file-source/status
+
+docker exec kafka-1 /opt/kafka/bin/kafka-reassign-partitions.sh \
+--bootstrap-server kafka-1:29092 \
+--topics-to-move-json-file /tmp/topics-to-move.json \
+--broker-list "1,2,3,4" \
+--generate
+
+docker exec kafka-1 /bin/bash -c "echo '{\"topics\": [{\"topic\": \"user-profile-events\"}], \"version\":1}' > /tmp/topics-to-move.json"
+
+docker cp ./reassignment-plan.json kafka-1:/tmp/reassignment-plan.json
+
+docker exec kafka-1 /opt/kafka/bin/kafka-reassign-partitions.sh \
+--bootstrap-server kafka-1:29092 \
+--reassignment-json-file /tmp/reassignment-plan.json \
+--execute
+
+docker exec -it kafka-3 /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 \
+  --group demo-consumer-group \
+  --topic demo-topic \
+  --reset-offsets --to-earliest --execute
+
+docker exec kafka-1 /opt/kafka/bin/kafka-topics.sh \
+--create \
+--topic acks-demo-topic \
+--bootstrap-server kafka-1:29092 \
+--replication-factor 3 \
+--partitions 1 \
+--config min.insync.replicas=2
+
+docker exec -it kafka-1 /opt/kafka/bin/kafka-topics.sh --describe --topic acks-demo-topic --bootstrap-server kafka-1:29092
+
+docker exec -it kafka-1 /opt/kafka/bin/kafka-configs.sh \
+--bootstrap-server kafka-1:9092 \
+--alter \
+--add-config 'SCRAM-SHA-256=[password=supersecret]' \
+--entity-type users \
+--entity-name app
